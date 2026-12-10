@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>iBarista · Ursus Trotter</title>
+<style>
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:#000;color:#dff4ff;font:300 16px/1.5 system-ui,sans-serif;overflow:hidden}
+main{height:100dvh;display:flex;flex-direction:column;align-items:center;padding:max(20px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom))}
+#estado{font-size:13px;opacity:.5;min-height:20px}
+svg{flex:1;min-height:0;width:100%;max-width:640px;filter:drop-shadow(0 0 8px #bfeaff) drop-shadow(0 0 28px #4cb8e8aa)}
+path{fill:#e9f8ff;stroke:#e9f8ff;stroke-width:7;stroke-linecap:round;stroke-linejoin:round}
+#sub{min-height:72px;max-width:34ch;text-align:center;font-size:15px;opacity:.75;overflow:auto}
+button{margin-top:16px;width:64px;height:64px;flex:none;border-radius:50%;border:1px solid #dff4ff44;background:none;color:#dff4ff;display:grid;place-items:center}
+button.on{background:#dff4ff;color:#000}
+button:focus-visible{outline:2px solid #8bd8ff;outline-offset:4px}
+</style>
+</head>
+<body>
+<main>
+<p id="estado" role="status">Toca el micrófono para hablar</p>
+<svg id="cara" viewBox="-200 -170 400 340" aria-label="Rostro de iBarista"><g id="g"><path id="oi"/><path id="od"/><path id="boca"/></g></svg>
+<p id="sub" aria-live="polite"></p>
+<button id="mic" aria-label="Hablar con iBarista"><svg viewBox="0 0 24 24" style="width:26px;height:26px;filter:none" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path style="fill:none;stroke:currentColor;stroke-width:1.6" d="M5 11a7 7 0 0 0 14 0M12 18v3"/></g></svg></button>
+</main>
+<script>
+// Pega aquí la URL de tu Worker. Vacía = modo demostración.
+const API_URL = "";
+
+const $ = id => document.getElementById(id);
+// w ancho, t/b altura superior/inferior del ojo, a inclinación, mw boca, c sonrisa, o apertura, dy altura, as asimetría
+const base = {w:30,t:36,b:36,a:0,mw:34,c:6,o:0,dy:0,as:0};
+const E = {
+  reposo:{t:30,b:30},
+  calma:{t:28,b:28,c:9},
+  escuchando:{w:34,t:46,b:46,mw:18,c:4},
+  pensando:{t:22,b:20,mw:18,c:0,dy:-14,as:.2},
+  curiosidad:{w:32,t:42,b:38,a:-6,mw:24,c:5,o:7,as:.15},
+  alegria:{w:36,t:34,b:-12,mw:52,c:18,o:8},
+  entusiasmo:{w:38,t:48,b:6,mw:54,c:18,o:26},
+  sorpresa:{w:34,t:52,b:52,mw:15,c:0,o:36,dy:-8},
+  confusion:{t:30,b:24,a:10,mw:30,c:-3,dy:3,as:.38},
+  empatia:{t:30,b:22,a:11,mw:28,c:7},
+  despedida:{w:36,t:30,b:-10,mw:46,c:17},
+  sueno:{t:3,b:7,mw:16,c:3,dy:12}
+};
+let emo="reposo", fuerza=1, modo="reposo", desde=performance.now(), voz={o:0,w:1}, pulso=0;
+const cur={...base};
+
+function sentir(nombre, i=1){
+  emo = E[nombre] ? nombre : "calma"; fuerza = Math.max(.3,Math.min(1,i)); desde=performance.now();
+}
+function estado(m, texto){ modo=m; $("estado").textContent=texto; $("mic").classList.toggle("on",m==="escuchando"); }
+
+const ojo = (x,y,w,t,b,ang) => {
+  const r=ang*Math.PI/180, p=(px,py)=>`${x+px*Math.cos(r)-py*Math.sin(r)} ${y+px*Math.sin(r)+py*Math.cos(r)}`;
+  return `M${p(-w,0)}C${p(-w,-t*1.33)} ${p(w,-t*1.33)} ${p(w,0)}C${p(w,b*1.33)} ${p(-w,b*1.33)} ${p(-w,0)}Z`;
+};
+let parpadeo=0, proximo=2000, mira={x:0,y:0}, proxMira=0, antes=0;
+function dibujar(ms){
+  const dt=Math.min(50,ms-antes); antes=ms;
+  const meta={...base,...E[emo]}, k=1-Math.exp(-dt/90), s=ms/1000, edad=(ms-desde)/1000;
+  for(const n in base) cur[n]+=(base[n]+(meta[n]-base[n])*fuerza-cur[n])*k;
+  if(ms>proximo){parpadeo=ms; proximo=ms+(Math.random()<.15?280:2200+Math.random()*3500);}
+  const bp=(ms-parpadeo)/160, abre=bp<1?Math.abs(1-2*bp)*.92+.08:1;
+  if(ms>proxMira){mira={x:(Math.random()-.5)*14,y:(Math.random()-.5)*8}; proxMira=ms+1200+Math.random()*2500;}
+  let mx=mira.x,my=mira.y,rot=0,y=Math.sin(s*1.4)*4,esc=1;
+  if(modo==="escuchando"){mx*=.2;my*=.2;esc=1+pulso*.05+Math.sin(s*3)*.008;}
+  if(modo==="pensando"){mx=Math.sin(s*2.2)*22;my=Math.cos(s*4.4)*4;rot=Math.sin(s*1.1)*3;}
+  if(emo==="confusion") rot=-7;
+  if(emo==="sorpresa"&&edad<.5) esc=1+Math.sin(edad*2*Math.PI)*.12;
+  if(emo==="entusiasmo"||emo==="alegria") y+=Math.abs(Math.sin(s*5))*-7*Math.exp(-edad/2);
+  if(emo==="despedida") rot=Math.sin(edad*6)*9*Math.exp(-edad/1.5);
+  pulso*=Math.exp(-dt/200);
+  const guino=emo==="despedida"&&edad>.5&&edad<1.1;
+  const d=modo==="hablando"?voz:{o:0,w:1};
+  [["oi",-1],["od",1]].forEach(([id,l])=>{
+    const q=abre*(1-cur.as*(l>0?1:0))*(guino&&l>0?.08:1);
+    $(id).setAttribute("d",ojo(l*78+mx,-35+cur.dy+my,cur.w,cur.t*q,cur.b*q,cur.a*l));
+  });
+  voz.act=(voz.act||0)+(d.o-(voz.act||0))*(1-Math.exp(-dt/40));
+  const w=cur.mw*d.w, c=cur.c, o=cur.o+voz.act*42, cx=mx*.4, cy=68+my*.4;
+  $("boca").setAttribute("d",`M${cx-w} ${cy-c/2}Q${cx} ${cy+c*1.5-o*.5} ${cx+w} ${cy-c/2}Q${cx} ${cy+c*1.5+o*1.5} ${cx-w} ${cy-c/2}Z`);
+  $("g").setAttribute("transform",`translate(0 ${y}) rotate(${rot}) scale(${esc})`);
+  if(modo==="reposo"){ if(edad>60) emo="sueno"; else if(edad>7&&emo!=="sueno"&&emo!=="reposo") emo="reposo"; }
+  requestAnimationFrame(dibujar);
+}
+requestAnimationFrame(dibujar);
+
+// ---------- Voz de salida y sincronía labial ----------
+let turno=0, labios=null, vozEs=null;
+const elegirVoz=()=>{const v=speechSynthesis.getVoices().filter(v=>v.lang.startsWith("es"));
+  vozEs=v.find(v=>/es[-_](CL|US|MX)/.test(v.lang))||v[0]||null;};
+if(window.speechSynthesis){elegirVoz();speechSynthesis.onvoiceschanged=elegirVoz;}
+const FORMA={a:[1,1],e:[.6,1.15],i:[.35,1.25],o:[.8,.65],u:[.45,.5]};
+function callar(){turno++;clearInterval(labios);voz.o=0;voz.w=1;window.speechSynthesis?.cancel();}
+
+function hablar(texto, estilo="calido"){
+  const yo=turno, [rate,pitch]={calido:[1,1.05],animado:[1.1,1.15],suave:[.92,1]}[estilo]||[1,1.05];
+  estado("hablando","Hablando. Toca para interrumpir"); $("sub").textContent=texto;
+  return new Promise(fin=>{
+    let i=0, listo=false;
+    const acabar=()=>{if(listo)return;listo=true;clearTimeout(seguro);if(yo===turno){clearInterval(labios);voz.o=0;voz.w=1;}fin();};
+    const mover=()=>{clearInterval(labios);labios=setInterval(()=>{
+      const ch=(texto[i++]||" ").toLowerCase().normalize("NFD")[0], f=FORMA[ch];
+      if(f){voz.o=f[0]*(.8+Math.random()*.3);voz.w=f[1];}
+      else if(/[mbp .,;:!?¡¿]/.test(ch)){voz.o=0;voz.w=1;}
+      else voz.o*=.6;
+    },68/rate);};
+    const seguro=setTimeout(acabar,2500+texto.length*110);
+    if(!window.speechSynthesis){mover();return;}
+    const u=new SpeechSynthesisUtterance(texto);
+    Object.assign(u,{lang:vozEs?.lang||"es-US",voice:vozEs,rate,pitch});
+    u.onstart=mover; u.onboundary=e=>{i=e.charIndex}; u.onend=u.onerror=acabar;
+    speechSynthesis.speak(u);
+  });
+}
+
+// ---------- Cerebro ----------
+const leer=()=>{try{return JSON.parse(localStorage.getItem("gustos"))||[]}catch{return[]}};
+const guardar=g=>{try{localStorage.setItem("gustos",JSON.stringify(g.slice(-12)))}catch{}};
+let historial=[], gustos=leer();
+const R=(texto,emocion,estilo="calido",preferencia="")=>({texto,emocion,intensidad:1,estilo,preferencia});
+function demo(t){
+  t=t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  if(/hola|buen(os|as)/.test(t)) return R("¡Hola! Qué gusto tenerte por aquí. ¿Qué preparamos hoy?","alegria");
+  if(/adios|chao|hasta/.test(t)) return R("¡Hasta pronto! Que disfrutes mucho tu café.","despedida","suave");
+  if(/gracias/.test(t)) return R("¡Para eso estoy! Espero que disfrutes mucho tu café.","alegria");
+  if(/no se|recomien/.test(t)) return R(gustos.includes("café intenso")?"Recuerdo que te gusta intenso. ¿Probamos un espresso doble?":"¡Descubrámoslo juntos! ¿Prefieres algo suave o con más intensidad?","curiosidad");
+  if(/intens|fuerte/.test(t)) return R("¡Gran elección! Prueba un espresso de tueste medio oscuro, con buen cuerpo.","entusiasmo","animado","café intenso");
+  if(/temperatura|agua/.test(t)) return R("Para el café, el agua va muy bien entre 90 y 96 grados, justo antes de hervir.","calma","suave");
+  if(/leche|latte|capu/.test(t)) return R("El cappuccino lleva más espuma; el latte, más leche y es más suave. ¿Cuál te tienta?","curiosidad");
+  return R("Mmm, esa no la entendí bien. En modo demostración sé poco. ¿Me preguntas por café?","confusion");
+}
+async function pensar(texto){
+  if(!API_URL){await new Promise(r=>setTimeout(r,800));return demo(texto);}
+  const r=await fetch(API_URL,{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({texto,historial,gustos}),signal:AbortSignal.timeout(20000)});
+  if(!r.ok) throw new Error(r.status);
+  return r.json();
+}
+async function responder(texto){
+  const yo=++turno; estado("pensando","Pensando"); sentir("pensando"); $("sub").textContent=texto;
+  let r;
+  if(/olvida mis gustos/i.test(texto)){gustos=[];guardar(gustos);historial=[];r=R("Listo, borré lo que sabía de tus gustos.","calma");}
+  else try{r=await pensar(texto);}catch{r=R("No pude conectarme. Revisa tu internet e inténtalo otra vez.","empatia","suave");}
+  if(yo!==turno) return;
+  historial=[...historial,{rol:"user",texto},{rol:"model",texto:r.texto}].slice(-20);
+  if(r.preferencia&&!gustos.includes(r.preferencia)){gustos.push(r.preferencia);guardar(gustos);}
+  sentir(r.emocion,r.intensidad);
+  await hablar(r.texto,r.estilo);
+  if(yo===turno){estado("reposo","Toca el micrófono para hablar");desde=performance.now();}
+}
+
+// ---------- Voz de entrada ----------
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null, despierto=false;
+function escuchar(){
+  if(!SR){const t=prompt("Tu navegador no reconoce voz. Escribe tu pregunta:");if(t)responder(t);return;}
+  const r=rec=new SR(); let final="";
+  Object.assign(r,{lang:"es-CL",interimResults:true});
+  r.onresult=e=>{if(r!==rec)return;const t=[...e.results].map(x=>x[0].transcript).join("");$("sub").textContent=t;pulso=1;
+    if(e.results[e.results.length-1].isFinal)final=t;};
+  r.onerror=e=>{if(r!==rec)return;rec=null;
+    const permiso=e.error==="not-allowed";
+    sentir(permiso?"empatia":"confusion");
+    estado("reposo",permiso?"Permite el micrófono en los ajustes del sitio":"No te escuché. Toca e inténtalo otra vez");};
+  r.onend=()=>{if(r!==rec)return;rec=null;if(final)responder(final);else{estado("reposo","Toca el micrófono para hablar");sentir("reposo");}};
+  estado("escuchando","Te escucho");sentir("escuchando");$("sub").textContent="";r.start();
+}
+$("mic").onclick=()=>{
+  if(rec){rec.stop();return;}
+  callar();
+  if(!despierto&&window.speechSynthesis){speechSynthesis.speak(new SpeechSynthesisUtterance(" "));despierto=true;}
+  escuchar();
+};
+// Toca el rostro para recorrer las expresiones
+let n=0;
+$("cara").onclick=()=>{if(modo!=="reposo")return;const k=Object.keys(E)[n++%Object.keys(E).length];sentir(k);$("estado").textContent=k;};
+</script>
+</body>
+</html>
